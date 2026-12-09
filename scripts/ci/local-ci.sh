@@ -195,15 +195,23 @@ job_zizmor() {
 }
 
 job_contract() {
-  local port
+  local port b bin=""
   port="$(free_port 18113)"
   [ -n "$port" ] || { echo "no free port in 18113.. — FAILED"; return 1; }
-  if [ ! -x service/target/release/server ]; then
+  # binary name differs per repo (server, api, ...) — override with
+  # CONTRACT_BIN=<name>; otherwise auto-detect common names.
+  for b in "${CONTRACT_BIN:-}" server api; do
+    [ -n "$b" ] && [ -x "service/target/release/$b" ] && { bin="$b"; break; }
+  done
+  if [ -z "$bin" ]; then
     ( cd service && run_step "cargo build --release" cargo build --release ) || return 1
+    for b in "${CONTRACT_BIN:-}" server api; do
+      [ -n "$b" ] && [ -x "service/target/release/$b" ] && { bin="$b"; break; }
+    done
   fi
-  [ -x service/target/release/server ] || { echo "release binary missing — FAILED"; return 1; }
-  run_step "contract/verify.py --port $port" \
-    python3 contract/verify.py --binary "$ROOT/service/target/release/server" \
+  [ -n "$bin" ] || { echo "no release binary (server/api) — FAILED"; return 1; }
+  run_step "contract/verify.py --binary $bin --port $port" \
+    python3 contract/verify.py --binary "$ROOT/service/target/release/$bin" \
       --port "$port" --target rust
 }
 
