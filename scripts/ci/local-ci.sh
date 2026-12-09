@@ -137,16 +137,13 @@ job_rust_root() {
   )
 }
 
-go_job_for() { # dir
-  local d="$1"
-  eval "job_go_${d//-/_}() {
-    ( cd  && \
-      run_step go build ./... go build ./... && \
-      run_step go vet ./... go vet ./... && \
-      run_step go test -race ./... go test -race ./... && \
-      run_step go test -tags=integration ./... go test -tags=integration ./... \
-    )
-  }"
+job_go_api() {
+  ( cd api && \
+    run_step "go build ./..." go build ./... && \
+    run_step "go vet ./..." go vet ./... && \
+    run_step "go test -race ./..." go test -race ./... && \
+    run_step "go test -tags=integration ./..." go test -tags=integration ./... \
+  )
 }
 
 job_web() {
@@ -254,11 +251,7 @@ for d in "${RUST_DIRS[@]:-}"; do
   JOBS="$JOBS rust-${d//-/_}"
 done
 [ "$ROOT_RUST" = 1 ] && JOBS="$JOBS rust-root"
-for d in "${GO_DIRS[@]:-}"; do
-  [ -n "$d" ] || continue
-  go_job_for "$d"
-  JOBS="$JOBS go-${d//-/_}"
-done
+[ "${#GO_DIRS[@]}" -gt 0 ] && JOBS="$JOBS go-api"
 [ "$HAS_WEB" = 1 ] && JOBS="$JOBS web"
 JOBS="$JOBS security secrets zizmor"
 [ "$HAS_CONTRACT" = 1 ] && JOBS="$JOBS contract"
