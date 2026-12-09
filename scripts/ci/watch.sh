@@ -13,8 +13,11 @@
 #   scripts/ci/watch.sh once     # single run, then exit
 set -u
 
-# systemd services get a minimal PATH — normalize so cargo/npm/gitleaks/zizmor
-# resolve the same way they do in a login shell.
+# systemd services get a minimal environment — HOME may be unset (set -u safe)
+# and PATH lacks the user tool dirs; normalize both so cargo/npm/gitleaks/
+# zizmor resolve the same way they do in a login shell.
+HOME="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+export HOME
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
