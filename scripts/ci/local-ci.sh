@@ -32,6 +32,20 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# Repo-local overrides: env (DATABASE_URL, SQLX_OFFLINE, CONTRACT_BIN, ...) and
+# service dependencies. services-start.sh is SOURCED so its exports apply to
+# all jobs; services-stop.sh runs on exit.
+[ -f "$ROOT/scripts/ci/local-ci.env" ] && . "$ROOT/scripts/ci/local-ci.env"
+CI_SERVICES_STARTED=0
+if [ -x "$ROOT/scripts/ci/services-start.sh" ]; then
+  . "$ROOT/scripts/ci/services-start.sh" && CI_SERVICES_STARTED=1
+fi
+ci_cleanup() {
+  [ "$CI_SERVICES_STARTED" = 1 ] && [ -x "$ROOT/scripts/ci/services-stop.sh" ] && \
+    "$ROOT/scripts/ci/services-stop.sh" || true
+}
+trap ci_cleanup EXIT
+
 STATE_DIR="$ROOT/.local-ci"
 mkdir -p "$STATE_DIR"
 STATUS_FILE="${CI_STATUS_FILE:-$STATE_DIR/jobs.json}"
@@ -98,6 +112,10 @@ done
 ROOT_RUST=0
 if [ -f "$ROOT/Cargo.toml" ] || [ -d "$ROOT/crates" ]; then ROOT_RUST=1; fi
 HAS_WEB=0; [ -f "$ROOT/web/package.json" ] && HAS_WEB=1
+GO_DIRS=()
+for d in api; do
+  [ -f "$ROOT/$d/go.mod" ] && GO_DIRS+=("$d")
+done
 HAS_CONTRACT=0; [ -f "$ROOT/contract/verify.py" ] && HAS_CONTRACT=1
 
 # ------------------------------------------------------------------ jobs ----
@@ -119,6 +137,18 @@ job_rust_root() {
   )
 }
 
+go_job_for() { # dir
+  local d="$1"
+  eval "job_go_${d//-/_}() {
+    ( cd  && \
+      run_step go build ./... go build ./... && \
+      run_step go vet ./... go vet ./... && \
+      run_step go test -race ./... go test -race ./... && \
+      run_step go test -tags=integration ./... go test -tags=integration ./... \
+    )
+  }"
+}
+
 job_web() {
   ( cd web && \
     { if [ "${FORCE_NPM_CI:-0}" != 1 ] && [ -f node_modules/.package-lock.json ] \
@@ -129,6 +159,7 @@ job_web() {
       fi; } && \
     { if has_script . check; then run_step "npm run check" npm run check
       elif has_script . lint; then run_step "npm run lint" npm run lint
+      elif npx --no-install vp --version >/dev/null 2>&1; then run_step "npx vp check" npx vp check
       else echo "── no check/lint script (skip)"; fi; } && \
     { if has_script . test; then run_step "npm test" npm test
       else echo "── no test script (skip)"; fi; } && \
@@ -223,10 +254,22 @@ for d in "${RUST_DIRS[@]:-}"; do
   JOBS="$JOBS rust-${d//-/_}"
 done
 [ "$ROOT_RUST" = 1 ] && JOBS="$JOBS rust-root"
+for d in "${GO_DIRS[@]:-}"; do
+  [ -n "$d" ] || continue
+  go_job_for "$d"
+  JOBS="$JOBS go-${d//-/_}"
+done
 [ "$HAS_WEB" = 1 ] && JOBS="$JOBS web"
 JOBS="$JOBS security secrets zizmor"
 [ "$HAS_CONTRACT" = 1 ] && JOBS="$JOBS contract"
 JOBS="$(echo $JOBS)"  # normalize whitespace
+
+# CI_SKIP_JOBS (space-separated, via scripts/ci/local-ci.env) drops jobs —
+# e.g. a contract suite the rust target cannot run yet.
+for sj in ${CI_SKIP_JOBS:-}; do
+  JOBS=$(echo " $JOBS " | sed "s/ $sj / /g")
+done
+JOBS=$(echo $JOBS)
 
 if [ -n "$WANTED" ]; then
   JOBS=""
