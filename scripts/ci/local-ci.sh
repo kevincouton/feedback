@@ -170,8 +170,14 @@ job_security() {
 
 job_secrets() {
   if command -v gitleaks >/dev/null 2>&1; then
+    # dir scan uses a shared allowlist for build/dependency trees (target/,
+    # node_modules, ...) whose fixture keys are false positives; history
+    # scan stays unfiltered. A repo-local .gitleaks.toml wins if present.
+    local cfg="/root/templates/local-ci/gitleaks.toml"
+    [ -f "$ROOT/.gitleaks.toml" ] && cfg="$ROOT/.gitleaks.toml"
     run_step "gitleaks git (committed history)" gitleaks git --no-banner . && \
-    run_step "gitleaks dir (working tree, local extra)" gitleaks dir --no-banner .
+    run_step "gitleaks dir (working tree, allowlisted build trees)" \
+      gitleaks dir --no-banner --config "$cfg" .
   else
     echo "gitleaks not installed — SKIP"; return 2
   fi
