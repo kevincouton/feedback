@@ -13,6 +13,10 @@
 #   scripts/ci/watch.sh once     # single run, then exit
 set -u
 
+# systemd services get a minimal PATH — normalize so cargo/npm/gitleaks/zizmor
+# resolve the same way they do in a login shell.
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 STATE="$ROOT/.local-ci"
